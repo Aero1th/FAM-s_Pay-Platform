@@ -112,7 +112,10 @@ app.post('/api/auth/login', async (req, res) => {
   const userAgent = req.headers['user-agent'] || 'Unknown';
 
   try {
-    const user = await Employee.findOne({ email: normalizedEmail });
+    const escapedEmail = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const user = await Employee.findOne({
+      email: { $regex: `^${escapedEmail}$`, $options: 'i' }
+    });
 
     if (!user) {
       await LoginAudit.create({
@@ -322,6 +325,71 @@ app.get('/api/attendance/me', verifyToken, async (req, res) => {
   }
 });
 
+// GET pending attendance logs (Admin only)
+app.get('/api/attendance/pending', verifyToken, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Admin access required.' });
+  }
+  try {
+    const logs = await AttendanceLog.find({ approvalStatus: 'Pending' })
+      .populate('employeeId', 'name email employeeCode department position')
+      .sort({ date: -1, createdAt: -1 });
+    return res.json(logs);
+  } catch (err) {
+    console.error('Fetch pending attendance error:', err);
+    return res.status(500).json({ message: 'Failed to load pending attendance logs.' });
+  }
+});
+
+// PUT approve or reject a pending attendance log (Admin only)
+app.put('/api/attendance/:id/approval', verifyToken, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Admin access required.' });
+  }
+  try {
+    const { action } = req.body; // 'approve' | 'reject'
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ message: 'Action must be "approve" or "reject".' });
+    }
+
+    const logDoc = await AttendanceLog.findById(req.params.id);
+    if (!logDoc) {
+      return res.status(404).json({ message: 'Attendance log not found.' });
+    }
+
+    if (action === 'approve') {
+      logDoc.approvalStatus = 'Filed and Approved';
+      await logDoc.save();
+      return res.json({ message: 'Attendance log approved.', log: logDoc });
+    }
+
+    // If rejected, reverse any hours/days previously synced from this entry onto Employee
+    const employee = await Employee.findById(logDoc.employeeId);
+    if (employee && logDoc.timeIn && logDoc.timeOut) {
+      employee.daysWorked = Math.max(0, Number(employee.daysWorked || 0) - 1);
+      employee.hoursWorked = Math.max(
+        0,
+        Number((Number(employee.hoursWorked || 0) - Number(logDoc.regularHours || 0)).toFixed(2))
+      );
+      employee.overtimeHours = Math.max(
+        0,
+        Number((Number(employee.overtimeHours || 0) - Number(logDoc.otHours || 0)).toFixed(2))
+      );
+      employee.lwopHours = Math.max(
+        0,
+        Number((Number(employee.lwopHours || 0) - Number(logDoc.lwopHours || 0)).toFixed(2))
+      );
+      await employee.save();
+    }
+
+    await AttendanceLog.findByIdAndDelete(logDoc._id);
+    return res.json({ message: 'Attendance log rejected and removed.', deletedId: logDoc._id });
+  } catch (err) {
+    console.error('Approval update error:', err);
+    return res.status(500).json({ message: 'Failed to update attendance approval.' });
+  }
+});
+
 // POST Time-In
 app.post('/api/attendance/time-in', verifyToken, async (req, res) => {
   try {
@@ -334,7 +402,6 @@ app.post('/api/attendance/time-in', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'You have already timed in today.' });
     }
 
-    // Optional late check after 09:15 AM local time
     const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
     const isLate = minutesSinceMidnight > 9 * 60 + 15;
 
@@ -396,7 +463,6 @@ app.post('/api/attendance/time-out', verifyToken, async (req, res) => {
     logDoc.lwopHours = lwopHours;
     await logDoc.save();
 
-    // Sync cumulative hours onto Employee record
     const employee = await Employee.findById(employeeId);
     if (employee) {
       employee.daysWorked = Number(employee.daysWorked || 0) + 1;
@@ -575,7 +641,6 @@ app.post('/api/attendance/manual', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'Invalid date or time format.' });
     }
 
-    // Handle overnight shifts where Time Out is past midnight (e.g., 22:00 to 06:00)
     if (parsedOut <= parsedIn) {
       parsedOut.setDate(parsedOut.getDate() + 1);
     }
@@ -590,7 +655,6 @@ app.post('/api/attendance/manual', verifyToken, async (req, res) => {
       date
     });
 
-    // Track previous values so updating an existing date adjusts Employee totals accurately
     const hadCompletedShift = Boolean(existing && existing.timeIn && existing.timeOut);
     const prevReg = hadCompletedShift ? Number(existing.regularHours || 0) : 0;
     const prevOt = hadCompletedShift ? Number(existing.otHours || 0) : 0;
@@ -621,7 +685,6 @@ app.post('/api/attendance/manual', verifyToken, async (req, res) => {
 
     await logDoc.save();
 
-    // Sync net delta onto Employee record
     const employee = await Employee.findById(targetEmployeeId);
     if (employee) {
       if (!hadCompletedShift) {

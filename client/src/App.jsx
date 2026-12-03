@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import logoImage from './assets/logo.png';
 import logoLight from './assets/logolight.png';
@@ -7,7 +7,19 @@ import Dashboard from './pages/Dashboard';
 import ComplaintsTab from './pages/ComplaintsTab';
 import PayAdjustmentsTab from './pages/PayAdjustmentsTab';
 
+const DEFAULT_AVATAR =
+  'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTXI5UEbkacjL3jxlp8sYB3Bd6qlfR7vSGAWGBMsOicuR3vz5WfaiUYxQBs&s=10';
 
+const formatLogTime = (isoString) => {
+  if (!isoString) return '—';
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+};
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -63,6 +75,13 @@ function FamspayApp() {
   const [isEditing, setIsEditing] = useState(false);
   const [currentId, setCurrentId] = useState(null);
 
+  const [viewedEmployee, setViewedEmployee] = useState(null);
+  const [viewedLogs, setViewedLogs] = useState([]);
+  const [loadingProfileLogs, setLoadingProfileLogs] = useState(false);
+
+  const [pendingAttendance, setPendingAttendance] = useState([]);
+  const [approvalNotice, setApprovalNotice] = useState('');
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('famspay_theme', theme);
@@ -84,15 +103,91 @@ function FamspayApp() {
     }
   };
 
+  const fetchPendingAttendance = useCallback(async () => {
+    const token = localStorage.getItem('famspay_token');
+    if (!token || currentUser?.role !== 'admin') return;
+    try {
+      const res = await fetch('http://localhost:5000/api/attendance/pending', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data)) {
+        setPendingAttendance(data);
+      }
+    } catch (err) {
+      console.error('Error fetching pending attendance:', err);
+    }
+  }, [currentUser?.role]);
+
   useEffect(() => {
     fetchEmployees();
   }, []);
 
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      fetchPendingAttendance();
+    } else {
+      setPendingAttendance([]);
+    }
+  }, [currentUser?.role, fetchPendingAttendance]);
+
+  const handleApprovalAction = async (logId, action) => {
+    const token = localStorage.getItem('famspay_token');
+    if (!token) return;
+    try {
+      const res = await fetch(`http://localhost:5000/api/attendance/${logId}/approval`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPendingAttendance((prev) => prev.filter((item) => item._id !== logId));
+        setApprovalNotice(data.message || `Attendance ${action}d.`);
+        setTimeout(() => setApprovalNotice(''), 3000);
+        fetchEmployees();
+      }
+    } catch (err) {
+      console.error('Error updating attendance approval:', err);
+    }
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('famspay_token');
     localStorage.removeItem('famspay_user');
+    setViewedEmployee(null);
+    setViewedLogs([]);
+    setPendingAttendance([]);
+    setIsEditing(false);
+    setCurrentId(null);
     setCurrentUser(null);
     setActiveTab('portal');
+  };
+
+  const handleViewProfile = async (emp) => {
+    setViewedEmployee(emp);
+    setViewedLogs([]);
+    setLoadingProfileLogs(true);
+    try {
+      const token = localStorage.getItem('famspay_token');
+      const res = await fetch(
+        `http://localhost:5000/api/attendance/me?employeeId=${emp._id}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        }
+      );
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.logs)) {
+        setViewedLogs(data.logs.slice(0, 10));
+      }
+    } catch (err) {
+      console.error('Error loading employee attendance logs:', err);
+    } finally {
+      setLoadingProfileLogs(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -159,11 +254,68 @@ function FamspayApp() {
       try {
         await fetch(`http://localhost:5000/api/employees/${id}`, { method: 'DELETE' });
         setEmployees((prev) => prev.filter((emp) => emp._id !== id));
+        if (viewedEmployee && viewedEmployee._id === id) {
+          setViewedEmployee(null);
+        }
       } catch (err) {
         console.error('Error deleting employee:', err);
       }
     }
   };
+
+  const calculateEmployeePayroll = (emp) => {
+    const monthlySalary = Number(emp.monthlySalary || 0);
+    const allowances = Number(emp.allowances || 0);
+    const hoursWorked = Number(emp.hoursWorked || 0);
+    const overtimeHours = Number(emp.overtimeHours || 0);
+    const lwopHours = Number(emp.lwopHours || 0);
+
+    const hourlyRate =
+      monthlySalary > 0 ? monthlySalary / 176 : Number(emp.hourlyRate || 0);
+    const otPay = overtimeHours * hourlyRate * 1.25;
+    const lwopDeduction = lwopHours * hourlyRate;
+    const basePay = monthlySalary > 0 ? monthlySalary : hourlyRate * hoursWorked;
+    const grossPay = Math.max(0, basePay + allowances + otPay - lwopDeduction);
+    const estimatedTax = grossPay * 0.1;
+    const netPay = Math.max(0, grossPay - estimatedTax);
+
+    return {
+      monthlySalary,
+      hoursWorked,
+      overtimeHours,
+      lwopHours,
+      otPay,
+      lwopDeduction,
+      grossPay,
+      estimatedTax,
+      netPay
+    };
+  };
+
+  const payrollSummary = employees.reduce(
+    (acc, emp) => {
+      const calc = calculateEmployeePayroll(emp);
+      acc.totalHeadcount += 1;
+      if (emp.status === 'Active') acc.activeCount += 1;
+      acc.totalRegularHours += calc.hoursWorked;
+      acc.totalOtHours += calc.overtimeHours;
+      acc.totalLwopHours += calc.lwopHours;
+      acc.totalGross += calc.grossPay;
+      acc.totalTax += calc.estimatedTax;
+      acc.totalNet += calc.netPay;
+      return acc;
+    },
+    {
+      totalHeadcount: 0,
+      activeCount: 0,
+      totalRegularHours: 0,
+      totalOtHours: 0,
+      totalLwopHours: 0,
+      totalGross: 0,
+      totalTax: 0,
+      totalNet: 0
+    }
+  );
 
   if (!currentUser) {
     return (
@@ -180,7 +332,7 @@ function FamspayApp() {
 
   return (
     <div className="app-container">
-            <header className="app-header">
+      <header className="app-header">
         <div className="logo-brand-container">
           <div className="custom-logo">
             <img
@@ -191,7 +343,6 @@ function FamspayApp() {
             <div className="logo-divider" />
           </div>
           <div className="brand-text-group">
-
             <div className="brand-title">
               <span className="brand-fam">FAM’s</span>
               <span className="brand-pay">Pay</span>
@@ -231,7 +382,11 @@ function FamspayApp() {
               <button
                 type="button"
                 className={`nav-btn ${activeTab === 'admin' ? 'active' : ''}`}
-                onClick={() => setActiveTab('admin')}
+                onClick={() => {
+                  setActiveTab('admin');
+                  fetchEmployees();
+                  fetchPendingAttendance();
+                }}
               >
                 HR Payroll Manager
               </button>
@@ -313,6 +468,75 @@ function FamspayApp() {
                 })}{' '}
                 each
               </span>
+            </div>
+          </div>
+
+          {/* Pending Employee Attendance Approvals */}
+          <div className="card table-card">
+            <h2>✅ Pending Time-In / Time-Out Approvals</h2>
+            {approvalNotice && <div className="success-banner">{approvalNotice}</div>}
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Date</th>
+                    <th>Time In / Out</th>
+                    <th>Hours (Reg / OT / LWOP)</th>
+                    <th>Remarks</th>
+                    <th className="text-center">Approval</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingAttendance.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="text-center empty-row">
+                        No pending attendance entries waiting for approval.
+                      </td>
+                    </tr>
+                  ) : (
+                    pendingAttendance.map((item) => (
+                      <tr key={item._id}>
+                        <td>
+                          <strong className="emp-name">
+                            {item.employeeId?.name || 'Employee'}
+                          </strong>
+                          <span className="emp-email">
+                            {item.employeeId?.department || 'General'}
+                          </span>
+                        </td>
+                        <td>{item.date}</td>
+                        <td>
+                          {formatLogTime(item.timeIn)} – {formatLogTime(item.timeOut)}
+                        </td>
+                        <td>
+                          {Number(item.regularHours || 0)}h reg • +{Number(item.otHours || 0)}h OT • -
+                          {Number(item.lwopHours || 0)}h LWOP
+                        </td>
+                        <td>{item.remarks || '—'}</td>
+                        <td className="text-center">
+                          <div className="action-buttons">
+                            <button
+                              type="button"
+                              onClick={() => handleApprovalAction(item._id, 'approve')}
+                              className="btn-sm btn-view"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApprovalAction(item._id, 'reject')}
+                              className="btn-sm btn-delete"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -463,20 +687,29 @@ function FamspayApp() {
                             ₱{calc.netPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                           </td>
                           <td className="text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleEdit(emp)}
-                              className="btn-sm btn-edit"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(emp._id)}
-                              className="btn-sm btn-delete"
-                            >
-                              Delete
-                            </button>
+                            <div className="action-buttons">
+                              <button
+                                type="button"
+                                onClick={() => handleViewProfile(emp)}
+                                className="btn-sm btn-view"
+                              >
+                                View Profile
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(emp)}
+                                className="btn-sm btn-edit"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(emp._id)}
+                                className="btn-sm btn-delete"
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -486,8 +719,202 @@ function FamspayApp() {
               </table>
             </div>
           </div>
-        </>
 
+          {/* View Employee Profile Modal */}
+          {viewedEmployee && (() => {
+            const calc = calculateEmployeePayroll(viewedEmployee);
+            const avatarSrc =
+              viewedEmployee.avatarUrl ||
+              viewedEmployee.profile?.avatar ||
+              DEFAULT_AVATAR;
+            const bioText =
+              viewedEmployee.bio ||
+              viewedEmployee.profile?.bio ||
+              'No bio provided yet.';
+            const phoneText =
+              viewedEmployee.contactNumber ||
+              viewedEmployee.profile?.phone ||
+              'Not provided';
+            const skillsList = Array.isArray(viewedEmployee.skills)
+              ? viewedEmployee.skills
+              : (viewedEmployee.profile?.skills || '')
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+            const vlLeft = Math.max(
+              0,
+              Number(viewedEmployee.vacationLeavesTotal ?? 10) -
+                Number(viewedEmployee.vacationLeavesUsed ?? 0)
+            );
+            const slLeft = Math.max(
+              0,
+              Number(viewedEmployee.sickLeavesTotal ?? 10) -
+                Number(viewedEmployee.sickLeavesUsed ?? 0)
+            );
+
+            return (
+              <div
+                className="modal-backdrop"
+                onClick={() => setViewedEmployee(null)}
+              >
+                <div
+                  className="card profile-modal"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="modal-header">
+                    <h2>👤 Employee Profile & Payroll Details</h2>
+                    <button
+                      type="button"
+                      className="nav-btn"
+                      onClick={() => setViewedEmployee(null)}
+                    >
+                      ✕ Close
+                    </button>
+                  </div>
+
+                  <div className="profile-modal-grid">
+                    <div className="profile-modal-identity">
+                      <div className="avatar-circle">
+                        <img
+                          src={avatarSrc}
+                          alt={viewedEmployee.name}
+                          className="avatar-img"
+                          onError={(e) => {
+                            e.target.src = DEFAULT_AVATAR;
+                          }}
+                        />
+                      </div>
+                      <h3 className="profile-name">{viewedEmployee.name}</h3>
+                      <span
+                        className={`badge ${
+                          viewedEmployee.status === 'Active'
+                            ? 'badge-active'
+                            : viewedEmployee.status === 'On Leave'
+                            ? 'badge-leave'
+                            : 'badge-inactive'
+                        }`}
+                      >
+                        {viewedEmployee.status}
+                      </span>
+                      <p className="profile-dept">
+                        {viewedEmployee.position || 'Employee'} •{' '}
+                        {viewedEmployee.department}
+                      </p>
+                      <p className="profile-bio">{bioText}</p>
+
+                      <div className="profile-meta">
+                        {viewedEmployee.employeeCode && (
+                          <div>
+                            <strong>Employee ID:</strong>{' '}
+                            {viewedEmployee.employeeCode}
+                          </div>
+                        )}
+                        <div>
+                          <strong>Email:</strong> {viewedEmployee.email}
+                        </div>
+                        <div>
+                          <strong>Phone:</strong> {phoneText}
+                        </div>
+                        <div>
+                          <strong>Role / Type:</strong>{' '}
+                          {viewedEmployee.role === 'admin'
+                            ? 'HR Admin'
+                            : 'Employee'}{' '}
+                          ({viewedEmployee.employmentType || 'Full-Time'})
+                        </div>
+                        <div>
+                          <strong>Leave Credits:</strong> {vlLeft} VL •{' '}
+                          {slLeft} SL remaining
+                        </div>
+                      </div>
+
+                      {skillsList.length > 0 && (
+                        <div className="skills-list">
+                          {skillsList.map((skill, idx) => (
+                            <span key={idx} className="skill-tag">
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="profile-modal-details">
+                      <div className="payslip-list" style={{ marginBottom: '20px' }}>
+                        <div className="payslip-row">
+                          <span>Monthly Base Salary</span>
+                          <strong>₱{calc.monthlySalary.toLocaleString()}</strong>
+                        </div>
+                        <div className="payslip-row">
+                          <span>Days & Regular Hours</span>
+                          <strong>
+                            {Number(viewedEmployee.daysWorked || 0)} days ({calc.hoursWorked} hrs)
+                          </strong>
+                        </div>
+                        <div className="payslip-row">
+                          <span>Overtime Pay (+{calc.overtimeHours}h OT)</span>
+                          <strong className="text-green">
+                            +₱{calc.otPay.toFixed(2)}
+                          </strong>
+                        </div>
+                        <div className="payslip-row">
+                          <span>LWOP Deduction (-{calc.lwopHours}h)</span>
+                          <strong>-₱{calc.lwopDeduction.toFixed(2)}</strong>
+                        </div>
+                        <div className="payslip-row">
+                          <span>Gross Pay</span>
+                          <strong>
+                            ₱{calc.grossPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </strong>
+                        </div>
+                        <div className="payslip-row">
+                          <span>Estimated Net Pay (After 10% Tax)</span>
+                          <strong className="text-green">
+                            ₱{calc.netPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <h3 style={{ fontSize: '15px', marginBottom: '10px' }}>
+                        🕒 Recent Attendance Logs
+                      </h3>
+                      {loadingProfileLogs ? (
+                        <p className="empty-row">Loading attendance logs...</p>
+                      ) : viewedLogs.length === 0 ? (
+                        <p className="empty-row">No attendance logs recorded yet.</p>
+                      ) : (
+                        <div className="table-responsive">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>Date</th>
+                                <th>Reg</th>
+                                <th>OT</th>
+                                <th>LWOP</th>
+                                <th>Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {viewedLogs.map((log) => (
+                                <tr key={log._id}>
+                                  <td>{log.date}</td>
+                                  <td>{Number(log.regularHours || 0)}h</td>
+                                  <td>{Number(log.otHours || 0)}h</td>
+                                  <td>{Number(log.lwopHours || 0)}h</td>
+                                  <td>{log.status}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </>
       ) : (
         <Dashboard
           currentUser={currentUser}
@@ -500,61 +927,6 @@ function FamspayApp() {
     </div>
   );
 }
-
-
-  const calculateEmployeePayroll = (emp) => {
-    const monthlySalary = Number(emp.monthlySalary || 0);
-    const allowances = Number(emp.allowances || 0);
-    const hoursWorked = Number(emp.hoursWorked || 0);
-    const overtimeHours = Number(emp.overtimeHours || 0);
-    const lwopHours = Number(emp.lwopHours || 0);
-
-    const hourlyRate =
-      monthlySalary > 0 ? monthlySalary / 176 : Number(emp.hourlyRate || 0);
-    const otPay = overtimeHours * hourlyRate * 1.25;
-    const lwopDeduction = lwopHours * hourlyRate;
-    const basePay = monthlySalary > 0 ? monthlySalary : hourlyRate * hoursWorked;
-    const grossPay = Math.max(0, basePay + allowances + otPay - lwopDeduction);
-    const estimatedTax = grossPay * 0.1;
-    const netPay = Math.max(0, grossPay - estimatedTax);
-
-    return {
-      monthlySalary,
-      hoursWorked,
-      overtimeHours,
-      lwopHours,
-      otPay,
-      lwopDeduction,
-      grossPay,
-      estimatedTax,
-      netPay
-    };
-  };
-
-  const payrollSummary = employees.reduce(
-    (acc, emp) => {
-      const calc = calculateEmployeePayroll(emp);
-      acc.totalHeadcount += 1;
-      if (emp.status === 'Active') acc.activeCount += 1;
-      acc.totalRegularHours += calc.hoursWorked;
-      acc.totalOtHours += calc.overtimeHours;
-      acc.totalLwopHours += calc.lwopHours;
-      acc.totalGross += calc.grossPay;
-      acc.totalTax += calc.estimatedTax;
-      acc.totalNet += calc.netPay;
-      return acc;
-    },
-    {
-      totalHeadcount: 0,
-      activeCount: 0,
-      totalRegularHours: 0,
-      totalOtHours: 0,
-      totalLwopHours: 0,
-      totalGross: 0,
-      totalTax: 0,
-      totalNet: 0
-    }
-  );
 
 export default function App() {
   return (
