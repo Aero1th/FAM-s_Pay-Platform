@@ -512,5 +512,151 @@ app.post('/api/pay-adjustments', verifyToken, async (req, res) => {
   }
 });
 
+// Shared helper to compute Regular, OT, LWOP, and Status from Time-In & Time-Out
+const computeShiftBreakdown = (timeInDate, timeOutDate, leaveType = 'None') => {
+  const diffHours = Math.max(
+    0,
+    (timeOutDate.getTime() - timeInDate.getTime()) / (1000 * 60 * 60)
+  );
+  const roundedTotal = Number(diffHours.toFixed(2));
+  const standardShiftHours = 8;
+
+  const regularHours = Number(Math.min(standardShiftHours, roundedTotal).toFixed(2));
+  const otHours =
+    roundedTotal > standardShiftHours
+      ? Number((roundedTotal - standardShiftHours).toFixed(2))
+      : 0;
+  const lwopHours =
+    roundedTotal < standardShiftHours && leaveType === 'None'
+      ? Number((standardShiftHours - roundedTotal).toFixed(2))
+      : 0;
+
+  const minutesSinceMidnight = timeInDate.getHours() * 60 + timeInDate.getMinutes();
+  const isLate = minutesSinceMidnight > 9 * 60 + 15;
+
+  let status = isLate ? 'Late' : 'Present';
+  if (roundedTotal < 4 && leaveType === 'None') {
+    status = 'Half-Day';
+  }
+
+  return { regularHours, otHours, lwopHours, status };
+};
+
+// POST Manual / Missed Time-In & Time-Out Entry
+app.post('/api/attendance/manual', verifyToken, async (req, res) => {
+  try {
+    const {
+      date,
+      timeIn,
+      timeOut,
+      dayType,
+      project,
+      remarks,
+      employeeId: requestedEmployeeId
+    } = req.body;
+
+    if (!date || !timeIn || !timeOut) {
+      return res
+        .status(400)
+        .json({ message: 'Date, Time In, and Time Out are all required.' });
+    }
+
+    const todayKey = getTodayDateKey();
+    if (date > todayKey) {
+      return res
+        .status(400)
+        .json({ message: 'Cannot log manual attendance for future dates.' });
+    }
+
+    const parsedIn = new Date(`${date}T${timeIn}`);
+    const parsedOut = new Date(`${date}T${timeOut}`);
+
+    if (Number.isNaN(parsedIn.getTime()) || Number.isNaN(parsedOut.getTime())) {
+      return res.status(400).json({ message: 'Invalid date or time format.' });
+    }
+
+    // Handle overnight shifts where Time Out is past midnight (e.g., 22:00 to 06:00)
+    if (parsedOut <= parsedIn) {
+      parsedOut.setDate(parsedOut.getDate() + 1);
+    }
+
+    const targetEmployeeId =
+      req.user.role === 'admin' && requestedEmployeeId
+        ? requestedEmployeeId
+        : req.user.id;
+
+    const existing = await AttendanceLog.findOne({
+      employeeId: targetEmployeeId,
+      date
+    });
+
+    // Track previous values so updating an existing date adjusts Employee totals accurately
+    const hadCompletedShift = Boolean(existing && existing.timeIn && existing.timeOut);
+    const prevReg = hadCompletedShift ? Number(existing.regularHours || 0) : 0;
+    const prevOt = hadCompletedShift ? Number(existing.otHours || 0) : 0;
+    const prevLwop = hadCompletedShift ? Number(existing.lwopHours || 0) : 0;
+
+    const leaveType = existing?.leaveType || 'None';
+    const { regularHours, otHours, lwopHours, status } = computeShiftBreakdown(
+      parsedIn,
+      parsedOut,
+      leaveType
+    );
+
+    const logDoc =
+      existing || new AttendanceLog({ employeeId: targetEmployeeId, date });
+
+    logDoc.dayType = dayType || logDoc.dayType || 'Regular Day';
+    logDoc.project = project?.trim() || logDoc.project || 'Internal Operations';
+    logDoc.timeIn = parsedIn;
+    logDoc.timeOut = parsedOut;
+    logDoc.regularHours = regularHours;
+    logDoc.otHours = otHours;
+    logDoc.lwopHours = lwopHours;
+    logDoc.status = status;
+    logDoc.approvalStatus =
+      req.user.role === 'admin' ? 'Filed and Approved' : 'Pending';
+    logDoc.remarks =
+      remarks?.trim() || logDoc.remarks || 'Manual attendance entry (missed punch)';
+
+    await logDoc.save();
+
+    // Sync net delta onto Employee record
+    const employee = await Employee.findById(targetEmployeeId);
+    if (employee) {
+      if (!hadCompletedShift) {
+        employee.daysWorked = Number(employee.daysWorked || 0) + 1;
+      }
+      employee.hoursWorked = Math.max(
+        0,
+        Number((Number(employee.hoursWorked || 0) - prevReg + regularHours).toFixed(2))
+      );
+      employee.overtimeHours = Math.max(
+        0,
+        Number((Number(employee.overtimeHours || 0) - prevOt + otHours).toFixed(2))
+      );
+      employee.lwopHours = Math.max(
+        0,
+        Number((Number(employee.lwopHours || 0) - prevLwop + lwopHours).toFixed(2))
+      );
+      await employee.save();
+    }
+
+    const updatedUser = employee ? employee.toObject() : null;
+    if (updatedUser) delete updatedUser.password;
+
+    return res.status(201).json({
+      message: `Manual attendance saved for ${date} (${regularHours}h reg, ${otHours}h OT, ${lwopHours}h LWOP).`,
+      log: logDoc,
+      user: updatedUser
+    });
+  } catch (err) {
+    console.error('Manual attendance error:', err);
+    return res
+      .status(500)
+      .json({ message: 'Server error while saving manual attendance.' });
+  }
+});
+
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));

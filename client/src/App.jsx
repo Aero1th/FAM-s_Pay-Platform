@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import './App.css';
+import logoImage from './assets/logo.png';
+import logoLight from './assets/logolight.png';
 import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
 import ComplaintsTab from './pages/ComplaintsTab';
 import PayAdjustmentsTab from './pages/PayAdjustmentsTab';
-import logoLight from '../assets/logolight.png';
+
 
 
 class ErrorBoundary extends React.Component {
@@ -268,83 +270,141 @@ function FamspayApp() {
         />
       ) : currentUser.role === 'admin' ? (
         <>
-          <div className="card form-card">
-            <h2>{isEditing ? '✏️ Edit Employee Record' : '➕ Add New Employee'}</h2>
-            <form onSubmit={handleSubmit} className="form-grid">
-              <div className="form-group">
-                <label>Full Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. John Doe"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  required
-                />
+          {/* Company-Wide Payroll Summary Panel */}
+          <div className="earnings-row">
+            <div className="stat-card">
+              <span className="stat-label">Total Workforce</span>
+              <div className="stat-value">{payrollSummary.totalHeadcount}</div>
+              <span className="stat-sub">
+                {payrollSummary.activeCount} Active •{' '}
+                {payrollSummary.totalHeadcount - payrollSummary.activeCount} Inactive/Leave
+              </span>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-label">Logged Hours (Company)</span>
+              <div className="stat-value">{payrollSummary.totalRegularHours.toFixed(1)} hrs</div>
+              <span className="stat-sub">
+                +{payrollSummary.totalOtHours.toFixed(1)}h OT • -
+                {payrollSummary.totalLwopHours.toFixed(1)}h LWOP
+              </span>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-label">Total Gross Payroll</span>
+              <div className="stat-value">
+                ₱{payrollSummary.totalGross.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </div>
-              <div className="form-group">
-                <label>Email Address</label>
-                <input
-                  type="email"
-                  placeholder="e.g. john@company.com"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  required
-                />
+              <span className="stat-sub">
+                Est. 10% Tax: ₱
+                {payrollSummary.totalTax.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            <div className="stat-card highlight-card">
+              <span className="stat-label">Total Net Payout</span>
+              <div className="stat-value text-green">
+                ₱{payrollSummary.totalNet.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </div>
-              <div className="form-group">
-                <label>Department</label>
-                <select
-                  value={form.department}
-                  onChange={(e) => setForm({ ...form, department: e.target.value })}
-                >
-                  <option value="Software Engineering">Software Engineering</option>
-                  <option value="IT Support">IT Support</option>
-                  <option value="UI/UX Design">UI/UX Design</option>
-                  <option value="Human Resources">Human Resources</option>
-                  <option value="Finance">Finance</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label>Status</label>
-                <select
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                >
-                  <option value="Active">Active</option>
-                  <option value="On Leave">On Leave</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label>Monthly Salary (₱)</label>
-                <input
-                  type="number"
-                  placeholder="e.g. 35000"
-                  value={form.monthlySalary}
-                  onChange={(e) => setForm({ ...form, monthlySalary: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label>Hours Worked</label>
-                <input
-                  type="number"
-                  placeholder="e.g. 160"
-                  value={form.hoursWorked}
-                  onChange={(e) => setForm({ ...form, hoursWorked: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-actions">
-                <button type="submit" className={`btn ${isEditing ? 'btn-warning' : 'btn-primary'}`}>
-                  {isEditing ? 'Update Employee Record' : 'Save Employee Record'}
-                </button>
-              </div>
-            </form>
+              <span className="stat-sub">
+                1st / 2nd Cutoff: ₱
+                {(payrollSummary.totalNet / 2).toLocaleString(undefined, {
+                  maximumFractionDigits: 2
+                })}{' '}
+                each
+              </span>
+            </div>
           </div>
 
+          {/* Only appears when clicking "Edit" on an employee row */}
+          {isEditing && (
+            <div className="card form-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2>✏️ Edit Employee Record</h2>
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={() => {
+                    setIsEditing(false);
+                    setCurrentId(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+              <form onSubmit={handleSubmit} className="form-grid">
+                <div className="form-group">
+                  <label>Full Name</label>
+                  <input
+                    type="text"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Email Address</label>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Department</label>
+                  <select
+                    value={form.department}
+                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                  >
+                    <option value="Software Engineering">Software Engineering</option>
+                    <option value="IT Support">IT Support</option>
+                    <option value="UI/UX Design">UI/UX Design</option>
+                    <option value="Human Resources">Human Resources</option>
+                    <option value="Finance">Finance</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  >
+                    <option value="Active">Active</option>
+                    <option value="On Leave">On Leave</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Monthly Salary (₱)</label>
+                  <input
+                    type="number"
+                    value={form.monthlySalary}
+                    onChange={(e) => setForm({ ...form, monthlySalary: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Hours Worked</label>
+                  <input
+                    type="number"
+                    value={form.hoursWorked}
+                    onChange={(e) => setForm({ ...form, hoursWorked: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-actions">
+                  <button type="submit" className="btn btn-warning">
+                    Update Employee Record
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Auto-Calculated Employee Payroll Summary Table */}
           <div className="card table-card">
-            <h2>📋 Employee Directory & Payroll Records</h2>
+            <h2>📊 Employee Salary & Attendance Summary</h2>
             <div className="table-responsive">
               <table className="data-table">
                 <thead>
@@ -352,58 +412,82 @@ function FamspayApp() {
                     <th>Employee</th>
                     <th>Department</th>
                     <th>Status</th>
-                    <th>Monthly Salary</th>
-                    <th>Hours</th>
-                    <th>Est. Gross</th>
+                    <th>Base Salary</th>
+                    <th>Hours (OT / LWOP)</th>
+                    <th>Gross Pay</th>
+                    <th>Net Pay (After Tax)</th>
                     <th className="text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.map((emp) => {
-                    const salary = Number(emp.monthlySalary || 0);
-                    return (
-                      <tr key={emp._id}>
-                        <td>
-                          <strong className="emp-name">{emp.name}</strong>
-                          <span className="emp-email">{emp.email}</span>
-                        </td>
-                        <td>{emp.department}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              emp.status === 'Active'
-                                ? 'badge-active'
-                                : emp.status === 'On Leave'
-                                ? 'badge-leave'
-                                : 'badge-inactive'
-                            }`}
-                          >
-                            {emp.status}
-                          </span>
-                        </td>
-                        <td>₱{salary.toLocaleString()}</td>
-                        <td>{emp.hoursWorked || 0} hrs</td>
-                        <td className="gross-pay">₱{salary.toLocaleString()}</td>
-                        <td className="text-center">
-                          <button type="button" onClick={() => handleEdit(emp)} className="btn-sm btn-edit">
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(emp._id)}
-                            className="btn-sm btn-delete"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {employees.length === 0 ? (
+                    <tr>
+                      <td colSpan="8" className="text-center empty-row">
+                        No employees registered yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    employees.map((emp) => {
+                      const calc = calculateEmployeePayroll(emp);
+                      return (
+                        <tr key={emp._id}>
+                          <td>
+                            <strong className="emp-name">{emp.name}</strong>
+                            <span className="emp-email">{emp.email}</span>
+                          </td>
+                          <td>{emp.department}</td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                emp.status === 'Active'
+                                  ? 'badge-active'
+                                  : emp.status === 'On Leave'
+                                  ? 'badge-leave'
+                                  : 'badge-inactive'
+                              }`}
+                            >
+                              {emp.status}
+                            </span>
+                          </td>
+                          <td>₱{calc.monthlySalary.toLocaleString()}</td>
+                          <td>
+                            {calc.hoursWorked}h
+                            <span className="emp-email" style={{ display: 'block' }}>
+                              +{calc.overtimeHours}h OT • -{calc.lwopHours}h LWOP
+                            </span>
+                          </td>
+                          <td>
+                            ₱{calc.grossPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="gross-pay">
+                            ₱{calc.netPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(emp)}
+                              className="btn-sm btn-edit"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(emp._id)}
+                              className="btn-sm btn-delete"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
         </>
+
       ) : (
         <Dashboard
           currentUser={currentUser}
@@ -416,6 +500,61 @@ function FamspayApp() {
     </div>
   );
 }
+
+
+  const calculateEmployeePayroll = (emp) => {
+    const monthlySalary = Number(emp.monthlySalary || 0);
+    const allowances = Number(emp.allowances || 0);
+    const hoursWorked = Number(emp.hoursWorked || 0);
+    const overtimeHours = Number(emp.overtimeHours || 0);
+    const lwopHours = Number(emp.lwopHours || 0);
+
+    const hourlyRate =
+      monthlySalary > 0 ? monthlySalary / 176 : Number(emp.hourlyRate || 0);
+    const otPay = overtimeHours * hourlyRate * 1.25;
+    const lwopDeduction = lwopHours * hourlyRate;
+    const basePay = monthlySalary > 0 ? monthlySalary : hourlyRate * hoursWorked;
+    const grossPay = Math.max(0, basePay + allowances + otPay - lwopDeduction);
+    const estimatedTax = grossPay * 0.1;
+    const netPay = Math.max(0, grossPay - estimatedTax);
+
+    return {
+      monthlySalary,
+      hoursWorked,
+      overtimeHours,
+      lwopHours,
+      otPay,
+      lwopDeduction,
+      grossPay,
+      estimatedTax,
+      netPay
+    };
+  };
+
+  const payrollSummary = employees.reduce(
+    (acc, emp) => {
+      const calc = calculateEmployeePayroll(emp);
+      acc.totalHeadcount += 1;
+      if (emp.status === 'Active') acc.activeCount += 1;
+      acc.totalRegularHours += calc.hoursWorked;
+      acc.totalOtHours += calc.overtimeHours;
+      acc.totalLwopHours += calc.lwopHours;
+      acc.totalGross += calc.grossPay;
+      acc.totalTax += calc.estimatedTax;
+      acc.totalNet += calc.netPay;
+      return acc;
+    },
+    {
+      totalHeadcount: 0,
+      activeCount: 0,
+      totalRegularHours: 0,
+      totalOtHours: 0,
+      totalLwopHours: 0,
+      totalGross: 0,
+      totalTax: 0,
+      totalNet: 0
+    }
+  );
 
 export default function App() {
   return (

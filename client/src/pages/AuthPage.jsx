@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import logoImage from '../assets/logo.png';
-import logoLight from './assets/logolight.png';
+import logoLight from '../assets/logolight.png';
 
 
 export default function AuthPage({ onAuthSuccess, theme, onToggleTheme  }) {
@@ -56,13 +56,18 @@ export default function AuthPage({ onAuthSuccess, theme, onToggleTheme  }) {
     <div className="auth-wrapper">
       <div className="auth-card">
         <div className="auth-header">
-  <img src={logoImage} alt="FAM'sPay" className="auth-logo" />
+  <img
+    src={theme === 'light' ? logoLight : logoImage}
+    alt="FAM'sPay"
+    className="auth-logo"
+  />
   <div className="brand-title">
     <span className="brand-fam">FAM’s</span>
     <span className="brand-pay">Pay</span>
   </div>
   <p className="brand-subtitle">HR PAYROLL & EMPLOYEE PORTAL</p>
 </div>
+
 
     <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
   {onToggleTheme && (

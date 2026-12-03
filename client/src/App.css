@@ -1022,3 +1022,105 @@ body {
 .nav-controls {
   flex-wrap: wrap;
 }
+
+.profile-bio {
+  background-color: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.auth-wrapper {
+  background-color: var(--bg-page);
+}
+
+.auth-tabs,
+.complaint-item,
+.requirement-box {
+  background-color: var(--bg-surface-alt);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.complaint-subject {
+  color: var(--text-primary);
+}
+
+.data-table tbody tr:hover {
+  background-color: var(--bg-hover);
+}
+
+.emp-name {
+  color: var(--text-primary);
+}
+
+.emp-email {
+  color: var(--text-muted);
+}
+
+.badge-active {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: var(--accent-emerald);
+  border: 1px solid var(--border-accent);
+}
+
+.app-header {
+  gap: 24px;
+  padding: 18px 26px;
+}
+
+.logo-brand-container {
+  flex-shrink: 0;
+  gap: 14px;
+}
+
+.logo-img {
+  width: 68px;
+  height: 68px;
+}
+
+.brand-title {
+  font-size: 28px;
+}
+
+.brand-subtitle {
+  white-space: nowrap;
+  letter-spacing: 1.8px;
+}
+
+.nav-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.nav-btn,
+.btn-logout {
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.btn-logout {
+  background-color: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+}
+
+.btn-logout:hover {
+  background-color: #b91c1c;
+}
+
+@media (max-width: 1050px) {
+  .app-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .nav-controls {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}

@@ -64,6 +64,70 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
     });
   }, [currentUser]);
 
+  const getLocalTodayStr = () => {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const [manualForm, setManualForm] = useState({
+    date: getLocalTodayStr(),
+    timeIn: '09:00',
+    timeOut: '18:00',
+    dayType: 'Regular Day',
+    project: 'Internal Operations',
+    remarks: ''
+  });
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualFeedback, setManualFeedback] = useState({ type: '', text: '' });
+
+  const handleManualSubmit = async (e) => {
+    e.preventDefault();
+    const token = localStorage.getItem('famspay_token');
+    if (!token) {
+      setManualFeedback({ type: 'error', text: 'Missing session token. Please log in again.' });
+      return;
+    }
+
+    setManualLoading(true);
+    setManualFeedback({ type: '', text: '' });
+    try {
+      const res = await fetch('http://localhost:5000/api/attendance/manual', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(manualForm)
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setManualFeedback({
+          type: 'error',
+          text: data.message || 'Failed to save manual attendance.'
+        });
+        return;
+      }
+
+      if (data.user && data.user._id === currentUser._id) {
+        localStorage.setItem('famspay_user', JSON.stringify(data.user));
+        onUserUpdate(data.user);
+      }
+      setManualForm((prev) => ({ ...prev, remarks: '' }));
+      setManualFeedback({ type: 'success', text: data.message });
+      fetchAttendance();
+    } catch (err) {
+      console.error('Manual attendance error:', err);
+      setManualFeedback({ type: 'error', text: 'Cannot reach attendance server.' });
+    } finally {
+      setManualLoading(false);
+    }
+  };
+
+
   const fetchAttendance = useCallback(async () => {
     const token = localStorage.getItem('famspay_token');
     if (!token) return;
@@ -379,10 +443,98 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
       </div>
 
       <div className="card table-card" style={{ marginBottom: '25px' }}>
+            <div className="card form-card" style={{ marginBottom: '25px' }}>
+        <h2>📝 Manual Attendance / Missed Punch Entry</h2>
+        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '-10px', marginBottom: '16px' }}>
+          Forgot to time in or time out on a specific day? Select the date and enter your actual shift times below (also fixes incomplete shifts on that date).
+        </p>
+
+        {manualFeedback.text && (
+          <div
+            className={manualFeedback.type === 'success' ? 'success-banner' : 'error-banner'}
+          >
+            {manualFeedback.text}
+          </div>
+        )}
+
+        <form onSubmit={handleManualSubmit} className="form-grid">
+          <div className="form-group">
+            <label>Attendance Date</label>
+            <input
+              type="date"
+              max={getLocalTodayStr()}
+              value={manualForm.date}
+              onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Day Type</label>
+            <select
+              value={manualForm.dayType}
+              onChange={(e) => setManualForm({ ...manualForm, dayType: e.target.value })}
+            >
+              <option value="Regular Day">Regular Day</option>
+              <option value="Special Holiday">Special Holiday</option>
+              <option value="Regular Holiday">Regular Holiday</option>
+              <option value="Rest Day">Rest Day</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label>Time In</label>
+            <input
+              type="time"
+              value={manualForm.timeIn}
+              onChange={(e) => setManualForm({ ...manualForm, timeIn: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Time Out</label>
+            <input
+              type="time"
+              value={manualForm.timeOut}
+              onChange={(e) => setManualForm({ ...manualForm, timeOut: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Project / Assignment</label>
+            <input
+              type="text"
+              value={manualForm.project}
+              onChange={(e) => setManualForm({ ...manualForm, project: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Reason / Remarks</label>
+            <input
+              type="text"
+              placeholder="e.g. Forgot to clock out after deployment"
+              value={manualForm.remarks}
+              onChange={(e) => setManualForm({ ...manualForm, remarks: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={manualLoading}>
+              {manualLoading ? 'Saving Attendance...' : 'Save Manual Time Log'}
+            </button>
+          </div>
+        </form>
+      </div>
+
         <h2>🕒 Recent Attendance Logs</h2>
         <div className="table-responsive">
           <table className="data-table">
-            <thead>
+                        <thead>
               <tr>
                 <th>Date</th>
                 <th>Day Type</th>
@@ -393,8 +545,10 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
                 <th>OT</th>
                 <th>LWOP</th>
                 <th>Status</th>
+                <th>Approval</th>
               </tr>
             </thead>
+
             <tbody>
               {attendanceLogs.length === 0 ? (
                 <tr>
@@ -426,6 +580,16 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
                         {item.status}
                       </span>
                     </td>
+                                        <td>
+                      <span
+                        className={`badge ${
+                          item.approvalStatus === 'Pending' ? 'badge-leave' : 'badge-active'
+                        }`}
+                      >
+                        {item.approvalStatus || 'Filed and Approved'}
+                      </span>
+                    </td>
+
                   </tr>
                 ))
               )}
