@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import './App.css';
-import logoImage from './assets/logo.png';
 import AuthPage from './pages/AuthPage';
 import Dashboard from './pages/Dashboard';
 import ComplaintsTab from './pages/ComplaintsTab';
 import PayAdjustmentsTab from './pages/PayAdjustmentsTab';
+import logoLight from '../assets/logolight.png';
+
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -177,13 +178,18 @@ function FamspayApp() {
 
   return (
     <div className="app-container">
-      <header className="app-header">
+            <header className="app-header">
         <div className="logo-brand-container">
           <div className="custom-logo">
-            <img src={logoImage} alt="FAM'sPay Logo" className="logo-img" />
+            <img
+              src={theme === 'light' ? logoLight : logoImage}
+              alt="FAM'sPay Logo"
+              className="logo-img"
+            />
             <div className="logo-divider" />
           </div>
           <div className="brand-text-group">
+
             <div className="brand-title">
               <span className="brand-fam">FAM’s</span>
               <span className="brand-pay">Pay</span>

@@ -998,3 +998,27 @@ body {
 .payslip-row {
   border-bottom-color: var(--border-subtle);
 }
+
+.app-header {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-bottom: 3px solid var(--accent-emerald-bright);
+  box-shadow: var(--shadow-card);
+}
+
+.brand-fam {
+  color: var(--accent-emerald);
+}
+
+.brand-pay {
+  color: var(--text-primary);
+}
+
+.brand-subtitle {
+  color: var(--text-muted);
+}
+
+.nav-controls {
+  flex-wrap: wrap;
+}

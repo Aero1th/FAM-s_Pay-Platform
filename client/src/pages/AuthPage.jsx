@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import logoImage from '../assets/logo.png';
+import logoLight from './assets/logolight.png';
 
-export default function AuthPage({ onAuthSuccess }) {
+
+export default function AuthPage({ onAuthSuccess, theme, onToggleTheme  }) {
   const [isLogin, setIsLogin] = useState(true);
   const [position, setPosition] = useState('Software Engineer');
   const [adminToken, setAdminToken] = useState('');
