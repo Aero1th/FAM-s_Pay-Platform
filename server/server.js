@@ -1,13 +1,16 @@
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const LoginAudit = require('./models/LoginAudit');
-require('dotenv').config();
+
 const Employee = require('./models/Employee');
 const Complaint = require('./models/Complaint');
 const PayAdjustment = require('./models/PayAdjustment');
+const LoginAudit = require('./models/LoginAudit');
+const AttendanceLog = require('./models/AttendanceLog');
+
 const app = express();
 app.use(express.json());
 app.use(cors());
@@ -18,169 +21,6 @@ const JWT_SECRET = process.env.JWT_SECRET || 'famspay_super_secret_key';
 mongoose.connect(MONGO_URI)
   .then(() => console.log('🟢 MongoDB Connected Successfully'))
   .catch((err) => console.error('🔴 MongoDB Connection Error:', err));
-
-// --- AUTH ROUTES ---
-
-// 1. SIGNUP
-app.post('/api/auth/signup', async (req, res) => {
-  try {
-    const { name, email, password, department, role } = req.body;
-    const existing = await Employee.findOne({ email });
-    if (existing) return res.status(400).json({ error: 'Email is already registered.' });
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const newUser = new Employee({
-      name,
-      email,
-      password: hashedPassword,
-      department: department || 'Software Engineering',
-      role: role || 'employee',
-      hourlyRate: 300,
-      hoursWorked: 160
-    });
-
-    const savedUser = await newUser.save();
-    const token = jwt.sign({ id: savedUser._id, role: savedUser.role }, JWT_SECRET, { expiresIn: '1d' });
-
-    const userObj = savedUser.toObject();
-    delete userObj.password;
-    res.status(201).json({ token, user: userObj });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 2. LOGIN
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    const user = await Employee.findOne({ email });
-    if (!user) return res.status(400).json({ error: 'Invalid email or password.' });
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ error: 'Invalid email or password.' });
-
-    const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: '1d' });
-
-    const userObj = user.toObject();
-    delete userObj.password;
-    res.json({ token, user: userObj });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// --- EMPLOYEE & PROFILE ROUTES ---
-
-// 3. GET all employees
-app.get('/api/employees', async (req, res) => {
-  try {
-    const employees = await Employee.find().select('-password').sort({ createdAt: -1 });
-    res.json(employees);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 4. POST a new employee (Admin)
-app.post('/api/employees', async (req, res) => {
-  try {
-    const hashedPassword = await bcrypt.hash(req.body.password || 'default123', 10);
-    const newEmployee = new Employee({ ...req.body, password: hashedPassword });
-    const saved = await newEmployee.save();
-    const obj = saved.toObject();
-    delete obj.password;
-    res.status(201).json(obj);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// 5. PUT (Update) employee or customize profile
-app.put('/api/employees/:id', async (req, res) => {
-  try {
-    const updated = await Employee.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true }
-    ).select('-password');
-    res.json(updated);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// 6. DELETE an employee
-app.delete('/api/employees/:id', async (req, res) => {
-  try {
-    await Employee.findByIdAndDelete(req.params.id);
-    res.json({ message: 'Employee deleted successfully' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// --- COMPLAINTS & REVIEWS ROUTES ---
-
-// 7. GET all complaints/reviews (masks author if anonymous)
-app.get('/api/complaints', async (req, res) => {
-  try {
-    const complaints = await Complaint.find().sort({ createdAt: -1 });
-    const sanitized = complaints.map((item) => {
-      const obj = item.toObject();
-      if (obj.isAnonymous) {
-        obj.authorName = 'Anonymous Employee';
-      }
-      return obj;
-    });
-    res.json(sanitized);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 8. POST a new complaint or review
-app.post('/api/complaints', async (req, res) => {
-  try {
-    const { employeeId, authorName, isAnonymous, category, subject, message } = req.body;
-    const newComplaint = new Complaint({
-      employeeId,
-      authorName,
-      isAnonymous: Boolean(isAnonymous),
-      category,
-      subject,
-      message
-    });
-    const saved = await newComplaint.save();
-    const obj = saved.toObject();
-    if (obj.isAnonymous) {
-      obj.authorName = 'Anonymous Employee';
-    }
-    res.status(201).json(obj);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// 9. PUT update complaint status or admin response
-app.put('/api/complaints/:id', async (req, res) => {
-  try {
-    const { status, adminResponse } = req.body;
-    const updated = await Complaint.findByIdAndUpdate(
-      req.params.id,
-      { status, adminResponse },
-      { new: true }
-    );
-    if (!updated) return res.status(404).json({ error: 'Complaint not found' });
-    const obj = updated.toObject();
-    if (obj.isAnonymous) {
-      obj.authorName = 'Anonymous Employee';
-    }
-    res.json(obj);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
 
 // Helper middleware to verify JWT and extract user info
 const verifyToken = (req, res, next) => {
@@ -197,26 +37,73 @@ const verifyToken = (req, res, next) => {
   }
 };
 
-// 1. GET all complaints/reviews (Admin only)
-app.get('/api/complaints', verifyToken, async (req, res) => {
+// --- AUTH ROUTES ---
+
+// POST /api/auth/register
+app.post('/api/auth/register', async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ error: 'Forbidden: HR Admin access required.' });
+    const { name, email, password, position, department, role, adminToken } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required.' });
     }
 
-    const complaints = await Complaint.find().sort({ createdAt: -1 });
-    const sanitized = complaints.map((item) => {
-      const obj = item.toObject();
-      if (obj.isAnonymous) {
-        obj.authorName = 'Anonymous Employee';
+    const requestedRole = role === 'admin' ? 'admin' : 'employee';
+
+    if (requestedRole === 'admin') {
+      const expectedToken = process.env.ADMIN_REGISTER_TOKEN;
+      if (!expectedToken || !adminToken || adminToken.trim() !== expectedToken) {
+        return res.status(403).json({
+          message: 'Invalid or missing Admin Registration Token.'
+        });
       }
-      return obj;
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const existing = await Employee.findOne({ email: normalizedEmail });
+    if (existing) {
+      return res.status(400).json({ message: 'Email is already registered.' });
+    }
+
+    const employeeCount = await Employee.countDocuments();
+    const employeeCode = `EMP-${1001 + employeeCount}-${Math.floor(10 + Math.random() * 90)}`;
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const newUser = await Employee.create({
+      employeeCode,
+      name: name.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      role: requestedRole,
+      position: position?.trim() || (requestedRole === 'admin' ? 'HR & Payroll Administrator' : 'Software Engineer'),
+      department: department?.trim() || (requestedRole === 'admin' ? 'Human Resources' : 'Engineering'),
+      monthlySalary: requestedRole === 'admin' ? 45000 : 35000,
+      daysWorked: 0,
+      hoursWorked: 0,
+      overtimeHours: 0,
+      lwopHours: 0,
+      vacationLeavesTotal: 10,
+      vacationLeavesUsed: 0,
+      sickLeavesTotal: 10,
+      sickLeavesUsed: 0,
+      status: 'Active'
     });
-    res.json(sanitized);
+
+    const token = jwt.sign(
+      { id: newUser._id, role: newUser.role, email: newUser.email },
+      JWT_SECRET,
+      { expiresIn: '1d' }
+    );
+
+    const userObj = newUser.toObject();
+    delete userObj.password;
+
+    return res.status(201).json({ token, user: userObj });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Register error:', err);
+    return res.status(500).json({ message: 'Server error during registration.' });
   }
 });
+
 // POST /api/auth/login
 app.post('/api/auth/login', async (req, res) => {
   const normalizedEmail = (req.body.email || '').toLowerCase().trim();
@@ -253,7 +140,6 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(401).json({ message: 'Invalid email or password.' });
     }
 
-    // Log successful authentication
     await LoginAudit.create({
       employeeId: user._id,
       email: user.email,
@@ -266,7 +152,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     const token = jwt.sign(
       { id: user._id, role: user.role, email: user.email },
-      process.env.JWT_SECRET || 'dev_secret',
+      JWT_SECRET,
       { expiresIn: '1d' }
     );
 
@@ -296,9 +182,246 @@ app.get('/api/admin/login-audits', verifyToken, async (req, res) => {
   }
 });
 
+// --- EMPLOYEE & PROFILE ROUTES ---
+
+app.get('/api/employees', async (req, res) => {
+  try {
+    const employees = await Employee.find().select('-password').sort({ createdAt: -1 });
+    res.json(employees);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/employees', async (req, res) => {
+  try {
+    const hashedPassword = await bcrypt.hash(req.body.password || 'default123', 10);
+    const newEmployee = new Employee({ ...req.body, password: hashedPassword });
+    const saved = await newEmployee.save();
+    const obj = saved.toObject();
+    delete obj.password;
+    res.status(201).json(obj);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/employees/:id', async (req, res) => {
+  try {
+    const updated = await Employee.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true }
+    ).select('-password');
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/employees/:id', async (req, res) => {
+  try {
+    await Employee.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Employee deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- COMPLAINTS & REVIEWS ROUTES ---
+
+app.get('/api/complaints', verifyToken, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Forbidden: HR Admin access required.' });
+    }
+
+    const complaints = await Complaint.find().sort({ createdAt: -1 });
+    const sanitized = complaints.map((item) => {
+      const obj = item.toObject();
+      if (obj.isAnonymous) {
+        obj.authorName = 'Anonymous Employee';
+      }
+      return obj;
+    });
+    res.json(sanitized);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/complaints', async (req, res) => {
+  try {
+    const { employeeId, authorName, isAnonymous, category, subject, message } = req.body;
+    const newComplaint = new Complaint({
+      employeeId,
+      authorName,
+      isAnonymous: Boolean(isAnonymous),
+      category,
+      subject,
+      message
+    });
+    const saved = await newComplaint.save();
+    const obj = saved.toObject();
+    if (obj.isAnonymous) {
+      obj.authorName = 'Anonymous Employee';
+    }
+    res.status(201).json(obj);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/complaints/:id', async (req, res) => {
+  try {
+    const { status, adminResponse } = req.body;
+    const updated = await Complaint.findByIdAndUpdate(
+      req.params.id,
+      { status, adminResponse },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Complaint not found' });
+    const obj = updated.toObject();
+    if (obj.isAnonymous) {
+      obj.authorName = 'Anonymous Employee';
+    }
+    res.json(obj);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// --- ATTENDANCE & TIME CLOCK ROUTES (PHASE 2) ---
+
+const getTodayDateKey = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+// GET today's attendance & recent logs for current user (or specific employeeId for admin)
+app.get('/api/attendance/me', verifyToken, async (req, res) => {
+  try {
+    const targetId =
+      req.user.role === 'admin' && req.query.employeeId
+        ? req.query.employeeId
+        : req.user.id;
+
+    const today = getTodayDateKey();
+    const todayLog = await AttendanceLog.findOne({ employeeId: targetId, date: today });
+    const logs = await AttendanceLog.find({ employeeId: targetId })
+      .sort({ date: -1, createdAt: -1 })
+      .limit(30);
+
+    return res.json({ todayLog, logs });
+  } catch (err) {
+    console.error('Fetch attendance error:', err);
+    return res.status(500).json({ message: 'Failed to load attendance logs.' });
+  }
+});
+
+// POST Time-In
+app.post('/api/attendance/time-in', verifyToken, async (req, res) => {
+  try {
+    const employeeId = req.user.id;
+    const today = getTodayDateKey();
+    const now = new Date();
+
+    const existing = await AttendanceLog.findOne({ employeeId, date: today });
+    if (existing && existing.timeIn) {
+      return res.status(400).json({ message: 'You have already timed in today.' });
+    }
+
+    // Optional late check after 09:15 AM local time
+    const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
+    const isLate = minutesSinceMidnight > 9 * 60 + 15;
+
+    const logDoc = existing || new AttendanceLog({ employeeId, date: today });
+    logDoc.dayType = req.body.dayType || logDoc.dayType || 'Regular Day';
+    logDoc.project = req.body.project?.trim() || logDoc.project || 'Internal Operations';
+    logDoc.remarks = req.body.remarks?.trim() || logDoc.remarks || '';
+    logDoc.timeIn = now;
+    logDoc.status = isLate ? 'Late' : 'Present';
+
+    await logDoc.save();
+    return res.status(201).json({ message: 'Time-in recorded.', log: logDoc });
+  } catch (err) {
+    console.error('Time-in error:', err);
+    return res.status(500).json({ message: 'Server error during time-in.' });
+  }
+});
+
+// POST Time-Out (Auto-OT & Auto-LWOP calculation)
+app.post('/api/attendance/time-out', verifyToken, async (req, res) => {
+  try {
+    const employeeId = req.user.id;
+    const today = getTodayDateKey();
+    const now = new Date();
+
+    const logDoc = await AttendanceLog.findOne({ employeeId, date: today });
+    if (!logDoc || !logDoc.timeIn) {
+      return res.status(400).json({ message: 'You need to Time-In before timing out.' });
+    }
+    if (logDoc.timeOut) {
+      return res.status(400).json({ message: 'You have already timed out today.' });
+    }
+
+    logDoc.timeOut = now;
+    if (req.body.remarks?.trim()) {
+      logDoc.remarks = req.body.remarks.trim();
+    }
+
+    const diffHours = Math.max(0, (now.getTime() - new Date(logDoc.timeIn).getTime()) / (1000 * 60 * 60));
+    const roundedTotal = Number(diffHours.toFixed(2));
+
+    const standardShiftHours = 8;
+    const regularHours = Number(Math.min(standardShiftHours, roundedTotal).toFixed(2));
+    const otHours =
+      roundedTotal > standardShiftHours
+        ? Number((roundedTotal - standardShiftHours).toFixed(2))
+        : 0;
+    const lwopHours =
+      roundedTotal < standardShiftHours && logDoc.leaveType === 'None'
+        ? Number((standardShiftHours - roundedTotal).toFixed(2))
+        : 0;
+
+    if (roundedTotal < 4 && logDoc.leaveType === 'None') {
+      logDoc.status = 'Half-Day';
+    }
+
+    logDoc.regularHours = regularHours;
+    logDoc.otHours = otHours;
+    logDoc.lwopHours = lwopHours;
+    await logDoc.save();
+
+    // Sync cumulative hours onto Employee record
+    const employee = await Employee.findById(employeeId);
+    if (employee) {
+      employee.daysWorked = Number(employee.daysWorked || 0) + 1;
+      employee.hoursWorked = Number((Number(employee.hoursWorked || 0) + regularHours).toFixed(2));
+      employee.overtimeHours = Number((Number(employee.overtimeHours || 0) + otHours).toFixed(2));
+      employee.lwopHours = Number((Number(employee.lwopHours || 0) + lwopHours).toFixed(2));
+      await employee.save();
+    }
+
+    const updatedUser = employee ? employee.toObject() : null;
+    if (updatedUser) delete updatedUser.password;
+
+    return res.json({
+      message: `Time-out recorded (${regularHours}h reg, ${otHours}h OT, ${lwopHours}h LWOP).`,
+      log: logDoc,
+      user: updatedUser
+    });
+  } catch (err) {
+    console.error('Time-out error:', err);
+    return res.status(500).json({ message: 'Server error during time-out.' });
+  }
+});
+
 // --- PAYRAISE & PAYCUT ROUTES (HR ADMIN) ---
 
-// 1. GET pay adjustment audit log (Admin only)
 app.get('/api/pay-adjustments', verifyToken, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
@@ -312,73 +435,6 @@ app.get('/api/pay-adjustments', verifyToken, async (req, res) => {
   }
 });
 
-// POST /api/auth/register
-app.post('/api/auth/register', async (req, res) => {
-  try {
-    const { name, email, password, position, department, role, adminToken } = req.body;
-    const requestedRole = role === 'admin' ? 'admin' : 'employee';
-
-    if (requestedRole === 'admin') {
-      const expectedToken = process.env.ADMIN_REGISTER_TOKEN;
-      if (!expectedToken || !adminToken || adminToken.trim() !== expectedToken) {
-        return res.status(403).json({
-          message: 'Invalid or missing Admin Registration Token.'
-        });
-      }
-    }
-
-    const normalizedEmail = (email || '').toLowerCase().trim();
-    const existing = await Employee.findOne({ email: normalizedEmail });
-    if (existing) {
-      return res.status(400).json({ message: 'Email is already registered.' });
-    }
-
-    // Generate a clean sequential employee code (e.g., EMP-1001)
-    const employeeCount = await Employee.countDocuments();
-    const employeeCode = `EMP-${1001 + employeeCount}-${Math.floor(10 + Math.random() * 90)}`;
-
-
-    
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const newUser = await Employee.create({
-      employeeCode,
-      name: name.trim(),
-      email: normalizedEmail,
-      password: hashedPassword,
-      role: requestedRole,
-      position: position?.trim() || (requestedRole === 'admin' ? 'HR & Payroll Administrator' : 'Software Engineer'),
-      department: department?.trim() || (requestedRole === 'admin' ? 'Human Resources' : 'Engineering'),
-      monthlySalary: requestedRole === 'admin' ? 45000 : 35000,
-      daysWorked: 0,
-      hoursWorked: 0,
-      overtimeHours: 0,
-      lwopHours: 0,
-      vacationLeavesTotal: 10,
-      vacationLeavesUsed: 0,
-      sickLeavesTotal: 10,
-      sickLeavesUsed: 0,
-      status: 'Active'
-    });
-
-    const token = jwt.sign(
-      { id: newUser._id, role: newUser.role, email: newUser.email },
-      process.env.JWT_SECRET || 'dev_secret',
-      { expiresIn: '1d' }
-    );
-
-    const userObj = newUser.toObject();
-    delete userObj.password;
-
-    return res.status(201).json({ token, user: userObj });
-  } catch (err) {
-    console.error('Register error:', err);
-    return res.status(500).json({ message: 'Server error during registration.' });
-  }
-});
-
-
-// 2. POST apply a Payraise or Paycut with requirement check & audit log (Admin only)
 app.post('/api/pay-adjustments', verifyToken, async (req, res) => {
   try {
     if (req.user.role !== 'admin') {
@@ -411,7 +467,6 @@ app.post('/api/pay-adjustments', verifyToken, async (req, res) => {
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    // Requirement check: Payraise requires >= 160 hours and Active status unless overridden by HR
     const meetsPayraiseRequirement = employee.hoursWorked >= 160 && employee.status === 'Active';
     if (adjustmentType === 'Payraise' && !meetsPayraiseRequirement && !forceOverride) {
       return res.status(400).json({

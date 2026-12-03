@@ -807,3 +807,194 @@ body {
   color: #94a3b8;
   font-size: 12px;
 }
+
+/* Global Box-Sizing & Root Reset */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+#root {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  text-align: left;
+  border-inline: none;
+}
+
+/* Equal 2-Column Grid for Live Clock + Bi-Monthly Payslip */
+.clock-payslip-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: stretch;
+  margin-bottom: 25px;
+}
+
+.clock-payslip-layout .card {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.form-group input,
+.form-group select {
+  width: 100%;
+  min-width: 0;
+}
+
+.clock-actions {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.clock-actions .btn {
+  padding: 12px 10px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.payslip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.payslip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #1f2923;
+}
+
+.payslip-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+@media (max-width: 900px) {
+  .clock-payslip-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+:root,
+:root[data-theme='light'] {
+  --bg-page: #f4f7f5;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f8faf9;
+  --bg-input: #ffffff;
+  --bg-hover: #eef5f1;
+  --border-subtle: #d8e2dc;
+  --border-accent: #10b981;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-emerald: #059669;
+  --accent-emerald-bright: #10b981;
+  --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme='dark'] {
+  --bg-page: #090d0b;
+  --bg-surface: #111714;
+  --bg-surface-alt: #161e1a;
+  --bg-input: #18201c;
+  --bg-hover: #19241e;
+  --border-subtle: #243029;
+  --border-accent: #10b981;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent-emerald: #10b981;
+  --accent-emerald-bright: #34d399;
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.top-navbar,
+.card,
+.stat-card,
+.auth-card {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.nav-btn {
+  background-color: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.nav-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.nav-btn.active {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: var(--border-accent);
+  color: var(--accent-emerald);
+}
+
+.stat-label,
+.stat-sub,
+.profile-dept,
+.profile-bio,
+.brand-subtitle,
+.form-group label {
+  color: var(--text-muted);
+}
+
+.stat-value,
+.card h2,
+.profile-name,
+.brand-title {
+  color: var(--text-primary);
+}
+
+.form-group input,
+.form-group select,
+.custom-textarea {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.data-table th {
+  background-color: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.data-table td {
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.payslip-list {
+  color: var(--text-secondary);
+}
+
+.payslip-row {
+  border-bottom-color: var(--border-subtle);
+}

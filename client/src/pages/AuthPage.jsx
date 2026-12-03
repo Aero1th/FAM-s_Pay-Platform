@@ -54,13 +54,21 @@ export default function AuthPage({ onAuthSuccess }) {
     <div className="auth-wrapper">
       <div className="auth-card">
         <div className="auth-header">
-          <img src={logoImage} alt="FAMsPAY" className="auth-logo" />
-          <div className="brand-title">
-            <span className="brand-fam">FAM’s</span>
-            <span className="brand-pay">Pay</span>
-          </div>
-          <p className="brand-subtitle">HR PAYROLL & EMPLOYEE PORTAL</p>
-        </div>
+  <img src={logoImage} alt="FAM'sPay" className="auth-logo" />
+  <div className="brand-title">
+    <span className="brand-fam">FAM’s</span>
+    <span className="brand-pay">Pay</span>
+  </div>
+  <p className="brand-subtitle">HR PAYROLL & EMPLOYEE PORTAL</p>
+</div>
+
+    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+  {onToggleTheme && (
+    <button type="button" className="nav-btn" onClick={onToggleTheme}>
+      {theme === 'light' ? '🌙 Dark Mode' : '☀️ Light Mode'}
+    </button>
+  )}
+</div>
 
         <div className="auth-tabs">
           <button
