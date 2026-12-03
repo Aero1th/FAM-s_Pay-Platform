@@ -3,6 +3,8 @@ import logoImage from '../assets/logo.png';
 
 export default function AuthPage({ onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
+  const [position, setPosition] = useState('Software Engineer');
+  const [adminToken, setAdminToken] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     name: '',
@@ -15,18 +17,28 @@ export default function AuthPage({ onAuthSuccess }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup';
+    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+
+    const payload = isLogin
+  ? { email: form.email, password: form.password }
+  : {
+      ...form,
+      position: form.role === 'admin' ? 'HR & Payroll Administrator' : position,
+      department: form.role === 'admin' ? 'Human Resources' : form.department,
+      ...(form.role === 'admin' ? { adminToken } : {})
+    };
+
 
     try {
       const res = await fetch(`http://localhost:5000${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || 'Authentication failed');
+        setError(data.message || data.error || 'Authentication failed');
         return;
       }
 
@@ -83,21 +95,7 @@ export default function AuthPage({ onAuthSuccess }) {
                 />
               </div>
 
-              <div className="form-group">
-                <label>Department</label>
-                <select
-                  value={form.department}
-                  onChange={(e) => setForm({ ...form, department: e.target.value })}
-                >
-                  <option value="Software Engineering">Software Engineering</option>
-                  <option value="IT Support">IT Support</option>
-                  <option value="UI/UX Design">UI/UX Design</option>
-                  <option value="Human Resources">Human Resources</option>
-                  <option value="Finance">Finance</option>
-                </select>
-              </div>
-
-              <div className="form-group">
+                                          <div className="form-group">
                 <label>Account Role</label>
                 <select
                   value={form.role}
@@ -107,8 +105,50 @@ export default function AuthPage({ onAuthSuccess }) {
                   <option value="admin">HR Admin (Manage All Payroll)</option>
                 </select>
               </div>
+
+              {form.role === 'admin' ? (
+                <div className="form-group">
+                  <label>Admin Registration Token</label>
+                  <input
+                    type="password"
+                    placeholder="Enter token provided by an admin"
+                    value={adminToken}
+                    onChange={(e) => setAdminToken(e.target.value)}
+                    required
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="form-group">
+                    <label>Position / Role Title</label>
+                    <select
+                      value={position}
+                      onChange={(e) => setPosition(e.target.value)}
+                    >
+                      <option value="Software Engineer">Software Engineer</option>
+                      <option value="Full-Stack Developer">Full-Stack Developer</option>
+                      <option value="UI/UX Designer">UI/UX Designer</option>
+                      <option value="QA & DevOps Engineer">QA & DevOps Engineer</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Department</label>
+                    <select
+                      value={form.department}
+                      onChange={(e) => setForm({ ...form, department: e.target.value })}
+                    >
+                      <option value="Software Engineering">Software Engineering</option>
+                      <option value="IT Support">IT Support</option>
+                      <option value="UI/UX Design">UI/UX Design</option>
+                      <option value="Finance">Finance</option>
+                    </select>
+                  </div>
+                </>
+              )}
             </>
           )}
+
 
           <div className="form-group">
             <label>Email Address</label>

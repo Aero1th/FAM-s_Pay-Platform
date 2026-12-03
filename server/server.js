@@ -3,12 +3,11 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const LoginAudit = require('./models/LoginAudit');
 require('dotenv').config();
-
 const Employee = require('./models/Employee');
 const Complaint = require('./models/Complaint');
 const PayAdjustment = require('./models/PayAdjustment');
-
 const app = express();
 app.use(express.json());
 app.use(cors());
@@ -218,6 +217,84 @@ app.get('/api/complaints', verifyToken, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// POST /api/auth/login
+app.post('/api/auth/login', async (req, res) => {
+  const normalizedEmail = (req.body.email || '').toLowerCase().trim();
+  const { password } = req.body;
+  const ipAddress = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+  const userAgent = req.headers['user-agent'] || 'Unknown';
+
+  try {
+    const user = await Employee.findOne({ email: normalizedEmail });
+
+    if (!user) {
+      await LoginAudit.create({
+        email: normalizedEmail || 'empty',
+        role: 'unknown',
+        status: 'Failed',
+        reason: 'Account not found',
+        ipAddress,
+        userAgent
+      });
+      return res.status(401).json({ message: 'Invalid email or password.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      await LoginAudit.create({
+        employeeId: user._id,
+        email: user.email,
+        role: user.role,
+        status: 'Failed',
+        reason: 'Incorrect password',
+        ipAddress,
+        userAgent
+      });
+      return res.status(401).json({ message: 'Invalid email or password.' });
+    }
+
+    // Log successful authentication
+    await LoginAudit.create({
+      employeeId: user._id,
+      email: user.email,
+      role: user.role,
+      status: 'Success',
+      reason: 'Authenticated successfully',
+      ipAddress,
+      userAgent
+    });
+
+    const token = jwt.sign(
+      { id: user._id, role: user.role, email: user.email },
+      process.env.JWT_SECRET || 'dev_secret',
+      { expiresIn: '1d' }
+    );
+
+    const userObj = user.toObject();
+    delete userObj.password;
+
+    return res.json({ token, user: userObj });
+  } catch (err) {
+    console.error('Login error:', err);
+    return res.status(500).json({ message: 'Server error during login.' });
+  }
+});
+
+// GET /api/admin/login-audits (Admin only)
+app.get('/api/admin/login-audits', verifyToken, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ message: 'Admin access required.' });
+  }
+  try {
+    const logs = await LoginAudit.find()
+      .populate('employeeId', 'name employeeCode position department')
+      .sort({ createdAt: -1 })
+      .limit(100);
+    return res.json(logs);
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load login audits.' });
+  }
+});
 
 // --- PAYRAISE & PAYCUT ROUTES (HR ADMIN) ---
 
@@ -234,6 +311,72 @@ app.get('/api/pay-adjustments', verifyToken, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// POST /api/auth/register
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { name, email, password, position, department, role, adminToken } = req.body;
+    const requestedRole = role === 'admin' ? 'admin' : 'employee';
+
+    if (requestedRole === 'admin') {
+      const expectedToken = process.env.ADMIN_REGISTER_TOKEN;
+      if (!expectedToken || !adminToken || adminToken.trim() !== expectedToken) {
+        return res.status(403).json({
+          message: 'Invalid or missing Admin Registration Token.'
+        });
+      }
+    }
+
+    const normalizedEmail = (email || '').toLowerCase().trim();
+    const existing = await Employee.findOne({ email: normalizedEmail });
+    if (existing) {
+      return res.status(400).json({ message: 'Email is already registered.' });
+    }
+
+    // Generate a clean sequential employee code (e.g., EMP-1001)
+    const employeeCount = await Employee.countDocuments();
+    const employeeCode = `EMP-${1001 + employeeCount}-${Math.floor(10 + Math.random() * 90)}`;
+
+
+    
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const newUser = await Employee.create({
+      employeeCode,
+      name: name.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      role: requestedRole,
+      position: position?.trim() || (requestedRole === 'admin' ? 'HR & Payroll Administrator' : 'Software Engineer'),
+      department: department?.trim() || (requestedRole === 'admin' ? 'Human Resources' : 'Engineering'),
+      monthlySalary: requestedRole === 'admin' ? 45000 : 35000,
+      daysWorked: 0,
+      hoursWorked: 0,
+      overtimeHours: 0,
+      lwopHours: 0,
+      vacationLeavesTotal: 10,
+      vacationLeavesUsed: 0,
+      sickLeavesTotal: 10,
+      sickLeavesUsed: 0,
+      status: 'Active'
+    });
+
+    const token = jwt.sign(
+      { id: newUser._id, role: newUser.role, email: newUser.email },
+      process.env.JWT_SECRET || 'dev_secret',
+      { expiresIn: '1d' }
+    );
+
+    const userObj = newUser.toObject();
+    delete userObj.password;
+
+    return res.status(201).json({ token, user: userObj });
+  } catch (err) {
+    console.error('Register error:', err);
+    return res.status(500).json({ message: 'Server error during registration.' });
+  }
+});
+
 
 // 2. POST apply a Payraise or Paycut with requirement check & audit log (Admin only)
 app.post('/api/pay-adjustments', verifyToken, async (req, res) => {
