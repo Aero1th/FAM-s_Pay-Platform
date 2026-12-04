@@ -127,7 +127,6 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
     }
   };
 
-
   const fetchAttendance = useCallback(async () => {
     const token = localStorage.getItem('famspay_token');
     if (!token) return;
@@ -206,8 +205,15 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
   const lwopDeduction = lwopHours * hourlyRate;
   const basePay = monthlySalary > 0 ? monthlySalary : hourlyRate * hoursWorked;
   const grossPay = Math.max(0, basePay + allowances + otPay - lwopDeduction);
-  const estimatedTax = grossPay * 0.1;
-  const netPay = Math.max(0, grossPay - estimatedTax);
+
+  // Statutory Deductions & Withholding Tax
+  const hdmfEe = 200.0;
+  const phicEe = 437.5;
+  const sssEe = 875.0;
+  const wtax = 835.58;
+  const totalStatutoryDeductions = hdmfEe + phicEe + sssEe + wtax; // ₱2,348.08
+
+  const netPay = Math.max(0, grossPay - totalStatutoryDeductions);
 
   const firstCutoffPay = netPay * 0.5;
   const secondCutoffPay = netPay - firstCutoffPay;
@@ -308,9 +314,11 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
         <div className="stat-card highlight-card">
           <span className="stat-label">Estimated Net Pay</span>
           <div className="stat-value text-green">
-            ₱{netPay.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            ₱{netPay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <span className="stat-sub">After 10% Tax (~₱{estimatedTax.toFixed(2)})</span>
+          <span className="stat-sub">
+            Less ₱{totalStatutoryDeductions.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Deductions
+          </span>
         </div>
       </div>
 
@@ -430,6 +438,35 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
               <span>LWOP Deduction</span>
               <strong>-₱{lwopDeduction.toFixed(2)} ({lwopHours} hrs)</strong>
             </div>
+
+            {/* Itemized Government Deductions & Withholding Tax */}
+            <div className="payslip-row" style={{ marginTop: '4px', paddingTop: '8px', borderTop: '1px dashed var(--border-subtle)' }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Deductions</strong>
+              <span></span>
+            </div>
+            <div className="payslip-row" style={{ paddingLeft: '12px' }}>
+              <span>HDMFEE (Pag-IBIG)</span>
+              <span>-₱{hdmfEe.toFixed(2)}</span>
+            </div>
+            <div className="payslip-row" style={{ paddingLeft: '12px' }}>
+              <span>PHICEE (PhilHealth)</span>
+              <span>-₱{phicEe.toFixed(2)}</span>
+            </div>
+            <div className="payslip-row" style={{ paddingLeft: '12px' }}>
+              <span>SSSEE (SSS)</span>
+              <span>-₱{sssEe.toFixed(2)}</span>
+            </div>
+            <div className="payslip-row" style={{ paddingLeft: '12px' }}>
+              <span>WTAX (Withholding Tax)</span>
+              <span>-₱{wtax.toFixed(2)}</span>
+            </div>
+            <div className="payslip-row">
+              <strong>Total Deductions</strong>
+              <strong style={{ color: '#ef4444' }}>
+                -₱{totalStatutoryDeductions.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </strong>
+            </div>
+
             <div className="payslip-row">
               <span>Leave Credits Remaining</span>
               <strong>{vlRemaining} VL days • {slRemaining} SL days</strong>
@@ -443,98 +480,98 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
       </div>
 
       <div className="card table-card" style={{ marginBottom: '25px' }}>
-            <div className="card form-card" style={{ marginBottom: '25px' }}>
-        <h2>📝 Manual Attendance / Missed Punch Entry</h2>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '-10px', marginBottom: '16px' }}>
-          Forgot to time in or time out on a specific day? Select the date and enter your actual shift times below (also fixes incomplete shifts on that date).
-        </p>
+        <div className="card form-card" style={{ marginBottom: '25px' }}>
+          <h2>📝 Manual Attendance / Missed Punch Entry</h2>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '-10px', marginBottom: '16px' }}>
+            Forgot to time in or time out on a specific day? Select the date and enter your actual shift times below (also fixes incomplete shifts on that date).
+          </p>
 
-        {manualFeedback.text && (
-          <div
-            className={manualFeedback.type === 'success' ? 'success-banner' : 'error-banner'}
-          >
-            {manualFeedback.text}
-          </div>
-        )}
-
-        <form onSubmit={handleManualSubmit} className="form-grid">
-          <div className="form-group">
-            <label>Attendance Date</label>
-            <input
-              type="date"
-              max={getLocalTodayStr()}
-              value={manualForm.date}
-              onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Day Type</label>
-            <select
-              value={manualForm.dayType}
-              onChange={(e) => setManualForm({ ...manualForm, dayType: e.target.value })}
+          {manualFeedback.text && (
+            <div
+              className={manualFeedback.type === 'success' ? 'success-banner' : 'error-banner'}
             >
-              <option value="Regular Day">Regular Day</option>
-              <option value="Special Holiday">Special Holiday</option>
-              <option value="Regular Holiday">Regular Holiday</option>
-              <option value="Rest Day">Rest Day</option>
-            </select>
-          </div>
+              {manualFeedback.text}
+            </div>
+          )}
 
-          <div className="form-group">
-            <label>Time In</label>
-            <input
-              type="time"
-              value={manualForm.timeIn}
-              onChange={(e) => setManualForm({ ...manualForm, timeIn: e.target.value })}
-              required
-            />
-          </div>
+          <form onSubmit={handleManualSubmit} className="form-grid">
+            <div className="form-group">
+              <label>Attendance Date</label>
+              <input
+                type="date"
+                max={getLocalTodayStr()}
+                value={manualForm.date}
+                onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
+                required
+              />
+            </div>
 
-          <div className="form-group">
-            <label>Time Out</label>
-            <input
-              type="time"
-              value={manualForm.timeOut}
-              onChange={(e) => setManualForm({ ...manualForm, timeOut: e.target.value })}
-              required
-            />
-          </div>
+            <div className="form-group">
+              <label>Day Type</label>
+              <select
+                value={manualForm.dayType}
+                onChange={(e) => setManualForm({ ...manualForm, dayType: e.target.value })}
+              >
+                <option value="Regular Day">Regular Day</option>
+                <option value="Special Holiday">Special Holiday</option>
+                <option value="Regular Holiday">Regular Holiday</option>
+                <option value="Rest Day">Rest Day</option>
+              </select>
+            </div>
 
-          <div className="form-group">
-            <label>Project / Assignment</label>
-            <input
-              type="text"
-              value={manualForm.project}
-              onChange={(e) => setManualForm({ ...manualForm, project: e.target.value })}
-              required
-            />
-          </div>
+            <div className="form-group">
+              <label>Time In</label>
+              <input
+                type="time"
+                value={manualForm.timeIn}
+                onChange={(e) => setManualForm({ ...manualForm, timeIn: e.target.value })}
+                required
+              />
+            </div>
 
-          <div className="form-group">
-            <label>Reason / Remarks</label>
-            <input
-              type="text"
-              placeholder="e.g. Forgot to clock out after deployment"
-              value={manualForm.remarks}
-              onChange={(e) => setManualForm({ ...manualForm, remarks: e.target.value })}
-              required
-            />
-          </div>
+            <div className="form-group">
+              <label>Time Out</label>
+              <input
+                type="time"
+                value={manualForm.timeOut}
+                onChange={(e) => setManualForm({ ...manualForm, timeOut: e.target.value })}
+                required
+              />
+            </div>
 
-          <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={manualLoading}>
-              {manualLoading ? 'Saving Attendance...' : 'Save Manual Time Log'}
-            </button>
-          </div>
-        </form>
-      </div>
+            <div className="form-group">
+              <label>Project / Assignment</label>
+              <input
+                type="text"
+                value={manualForm.project}
+                onChange={(e) => setManualForm({ ...manualForm, project: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Reason / Remarks</label>
+              <input
+                type="text"
+                placeholder="e.g. Forgot to clock out after deployment"
+                value={manualForm.remarks}
+                onChange={(e) => setManualForm({ ...manualForm, remarks: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary" disabled={manualLoading}>
+                {manualLoading ? 'Saving Attendance...' : 'Save Manual Time Log'}
+              </button>
+            </div>
+          </form>
+        </div>
 
         <h2>🕒 Recent Attendance Logs</h2>
         <div className="table-responsive">
           <table className="data-table">
-                        <thead>
+            <thead>
               <tr>
                 <th>Date</th>
                 <th>Day Type</th>
@@ -552,7 +589,7 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
             <tbody>
               {attendanceLogs.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="text-center empty-row">
+                  <td colSpan="10" className="text-center empty-row">
                     No attendance logs recorded yet. Clock in above to start tracking.
                   </td>
                 </tr>
@@ -580,7 +617,7 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
                         {item.status}
                       </span>
                     </td>
-                                        <td>
+                    <td>
                       <span
                         className={`badge ${
                           item.approvalStatus === 'Pending' ? 'badge-leave' : 'badge-active'
@@ -589,7 +626,6 @@ export default function Dashboard({ currentUser, onUserUpdate }) {
                         {item.approvalStatus || 'Filed and Approved'}
                       </span>
                     </td>
-
                   </tr>
                 ))
               )}

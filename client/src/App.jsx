@@ -263,7 +263,7 @@ function FamspayApp() {
     }
   };
 
-  const calculateEmployeePayroll = (emp) => {
+    const calculateEmployeePayroll = (emp) => {
     const monthlySalary = Number(emp.monthlySalary || 0);
     const allowances = Number(emp.allowances || 0);
     const hoursWorked = Number(emp.hoursWorked || 0);
@@ -276,7 +276,12 @@ function FamspayApp() {
     const lwopDeduction = lwopHours * hourlyRate;
     const basePay = monthlySalary > 0 ? monthlySalary : hourlyRate * hoursWorked;
     const grossPay = Math.max(0, basePay + allowances + otPay - lwopDeduction);
-    const estimatedTax = grossPay * 0.1;
+
+    const hdmfEe = 200.0;
+    const phicEe = 437.5;
+    const sssEe = 875.0;
+    const wtax = 835.58;
+    const estimatedTax = hdmfEe + phicEe + sssEe + wtax; // ₱2,348.08 total deductions
     const netPay = Math.max(0, grossPay - estimatedTax);
 
     return {
@@ -291,6 +296,7 @@ function FamspayApp() {
       netPay
     };
   };
+
 
   const payrollSummary = employees.reduce(
     (acc, emp) => {
